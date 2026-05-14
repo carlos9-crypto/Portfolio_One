@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  # 1. Base de Datos PostgreSQL
+  postgres:
+    image: postgres:15-alpine
+    container_name: paysplit_db
+    environment:
+      POSTGRES_USER: paysplit_user
+      POSTGRES_PASSWORD: super_secret_password
+      POSTGRES_DB: paysplit_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  # 2. LocalStack (Simulador de AWS para Serverless/SQS/SNS)
+  localstack:
+    image: localstack/localstack:latest
+    container_name: paysplit_localstack
+    ports:
+      - "4566:4566"
+      - "4510-4559:4510-4559"
+    environment:
+      - SERVICES=ses,sqs,sns,s3,dynamodb
+      - DEFAULT_REGION=us-east-1
+      - DEBUG=1
+    volumes:
+      - localstack_data:/var/lib/localstack
+
+  # 3. Backend FastAPI
+  backend:
+    build: 
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: paysplit_backend
+    command: uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+    volumes:
+      - ../backend:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - localstack
+    environment:
+      - DATABASE_URL=postgresql://paysplit_user:super_secret_password@postgres:5432/paysplit_db
+      - AWS_ENDPOINT_URL=http://localstack:4566
+
+volumes:
+  pg_data:
+  localstack_data:

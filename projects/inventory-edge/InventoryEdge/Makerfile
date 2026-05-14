@@ -1,0 +1,82 @@
+.PHONY: help dev up down clean test lint format security-scan docs
+
+# Variables
+DOCKER_COMPOSE := docker-compose -f infra/docker-compose.yml -f infra/docker-compose.localstack.yml
+PYTHON := python3.11
+NODE := node
+NPM := npm
+
+help: ## Show this help
+	@echo "InventoryEdge - Available commands:"
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+dev: ## Start development environment
+	@echo "🚀 Starting development environment..."
+	$(DOCKER_COMPOSE) up -d --build
+	@echo "✅ Backend: http://localhost:8000"
+	@echo "✅ Frontend: http://localhost:3000"
+	@echo "✅ LocalStack: http://localhost:4566"
+	@echo "✅ Redis: localhost:6379"
+	@echo "✅ PostgreSQL: localhost:5432"
+
+up: ## Start all services
+	$(DOCKER_COMPOSE) up -d
+
+down: ## Stop all services
+	$(DOCKER_COMPOSE) down
+
+clean: ## Clean all generated files
+	@echo "🧹 Cleaning..."
+	find . -type d -name "__pycache__" -exec rm -rf {} +
+	find . -type d -name ".pytest_cache" -exec rm -rf {} +
+	find . -type d -name ".mypy_cache" -exec rm -rf {} +
+	find . -type d -name "node_modules" -exec rm -rf {} +
+	find . -type d -name "dist" -exec rm -rf {} +
+	find . -type d -name "build" -exec rm -rf {} +
+	$(DOCKER_COMPOSE) down -v
+
+test: ## Run all tests
+	@echo "🧪 Running tests..."
+	cd backend && pytest --cov=src --cov-report=html --cov-fail-under=90
+	cd frontend && npm run test:coverage
+
+lint: ## Run linters
+	@echo "🔍 Running linters..."
+	cd backend && ruff check . && mypy src/
+	cd frontend && npm run lint
+
+format: ## Format code
+	@echo "✨ Formatting code..."
+	cd backend && ruff format .
+	cd frontend && npm run format
+
+security-scan: ## Run security scans
+	@echo "🔐 Running security scans..."
+	cd backend && bandit -r src/ -f json -o security-report.json
+	trivy image inventoryedge-backend:latest
+	npm audit --prefix frontend
+
+docs: ## Generate documentation
+	@echo "📚 Generating documentation..."
+	cd backend && pdoc --html -o docs/api src/
+	cd frontend && npm run docs
+
+install: ## Install all dependencies
+	@echo "📦 Installing dependencies..."
+	cd backend && $(PYTHON) -m pip install -r requirements.txt
+	cd frontend && $(NPM) install
+
+migrate: ## Run database migrations
+	@echo "🔄 Running migrations..."
+	cd backend && alembic upgrade head
+
+# Husky hooks
+husky-install:
+	@echo " Installing husky hooks..."
+	cd frontend && npx husky install
+	npx husky install
+
+pre-commit: ## Run pre-commit hooks
+	@echo " Running pre-commit hooks..."
+	$(MAKE) lint
+	$(MAKE) test
